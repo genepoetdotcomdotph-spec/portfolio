@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D Refrigeration Cycle · R-134a</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm lab explainer, plain words, numbers you can trust
+   IDEA: a control-room wall for one fridge: the machine, its drawing and its gauges on one screen
+   PICTURE: live three.js loop beside a matching schematic; fluid colour = temperature in both
+   COLOUR and TYPE: white bench, cold blue #2563eb vs hot red #dc2626 thermal scale; Inter throughout
+   LAYOUT: one fixed screen: figures on top, 3D | schematic | controls, chart | state table below */
+:root{color-scheme:light dark;--bg:light-dark(#f3f6f9,#0a111c);--card:light-dark(#fff,#111b2a);--ink:light-dark(#0e1a2b,#e8eef6);--mute:light-dark(#5a6a7e,#97a8bc);--line:light-dark(#e1e7ee,#24344b);--soft:light-dark(#f6f8fb,#0e1726);--sh:0 1px 2px rgba(14,30,50,.06),0 8px 22px rgba(14,30,50,.09)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;min-height:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+.app{height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) 286px;grid-template-rows:auto minmax(0,1.6fr) minmax(0,1fr);gap:10px;padding:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh);overflow:hidden}
+h1{font-size:clamp(17px,1.7vw,23px);line-height:1.1;margin:0;letter-spacing:-.02em;white-space:nowrap}
+h2{font-size:15px;line-height:1.2;margin:0;letter-spacing:-.01em}
+.sub{font-size:12.5px;color:var(--mute)}
+/* top */
+.top{grid-column:1/-1;display:flex;align-items:center;gap:10px}
+.top .ttl{flex:none;margin-right:auto}
+.kpi{display:flex;align-items:center;gap:9px;padding:7px 12px 7px 8px}
+.kpi .n{font-size:clamp(17px,1.7vw,23px);font-weight:800;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .n small{font-size:12px;font-weight:600;color:var(--mute);margin-left:2px}
+.kpi .k{font-size:12px;color:var(--mute);white-space:nowrap;margin-top:2px}
+.tile{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;flex:none;box-shadow:0 3px 8px rgba(14,30,50,.2)}
+.tile svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.t-cold{background:linear-gradient(145deg,#3b82f6,#1d4ed8)}.t-hot{background:linear-gradient(145deg,#f87171,#b91c1c)}.t-ink{background:linear-gradient(145deg,#475569,#1e293b)}.t-amber{background:linear-gradient(145deg,#f59e0b,#b45309)}.t-teal{background:linear-gradient(145deg,#14b8a6,#0f766e)}
+/* 3D */
+.c3d{grid-column:1;grid-row:2;position:relative;background:radial-gradient(120% 90% at 50% 20%,light-dark(#ffffff,#13213a) 0%,light-dark(#e9eff5,#0b1322) 100%)}
+.c3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#labels{transition:opacity .4s}
+.lbl{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--card);border:1px solid var(--line);box-shadow:0 3px 10px rgba(14,30,50,.12)}
+.lbl.heat{color:#fff;border:0}
+.badge{position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:12px;border:2px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.25);cursor:pointer}
+.tools{position:absolute;left:8px;top:8px;right:8px;display:flex;flex-wrap:wrap;gap:5px;z-index:3}
+.tbtn{height:30px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 12.5px Inter,sans-serif;cursor:pointer;box-shadow:0 2px 6px rgba(14,30,50,.08);display:inline-flex;align-items:center;gap:5px;transition:background .25s,color .25s}
+.tbtn[aria-pressed=true]{background:var(--ink);color:var(--card)}
+.tbtn:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}
+.legend{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:5px 12px 3px;font-size:11.5px;color:var(--mute)}
+.lgbar{position:relative;height:8px;border-radius:5px;margin:17px 4px 16px}
+.lgbar i{position:absolute;top:-3px;width:2px;height:14px;background:var(--ink);border-radius:2px;transition:left .4s}
+.lgbar b{position:absolute;top:-17px;transform:translateX(-50%);font-size:11px;color:var(--ink);transition:left .4s}
+.lgbar b.tk{top:10px;color:var(--mute);font-weight:500}
+.lgrow{display:flex;justify-content:space-between;gap:10px;white-space:nowrap}.lgrow span:first-child{flex:none}.lgrow span:last-child{overflow:hidden;text-overflow:ellipsis}
+.tip{position:absolute;z-index:4;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:7px 10px;font-size:12.5px;box-shadow:var(--sh);opacity:0;transition:opacity .2s;min-width:170px}
+.tip b{display:block}.tip span{color:var(--mute)}
+.nogl{position:absolute;inset:50px 20px 80px;display:none;place-items:center;text-align:center;color:var(--mute)}
+/* schematic */
+.csch{grid-column:2;grid-row:2;display:flex;flex-direction:column;padding:10px 12px 8px}
+.hd{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex:none}
+.hd .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.schw{flex:1;position:relative}
+.schw svg{position:absolute;inset:0;width:100%;height:100%}
+.status{flex:none;display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:11px;font-size:12.5px;line-height:1.3;background:light-dark(#ecfdf3,#0c2a1b);border:1px solid light-dark(#bbf0cf,#1a5236);transition:background .3s}
+.status.bad{background:light-dark(#fff7e6,#2c2209);border-color:light-dark(#fde2a8,#5a4210)}
+.status .tile{width:24px;height:24px;border-radius:8px}.status .tile svg{width:14px;height:14px}
+.status div{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bx{stroke:var(--line);stroke-width:1.5}.bx.cold{fill:light-dark(rgba(37,99,235,.07),rgba(96,165,250,.12))}.bx.hot{fill:light-dark(rgba(220,38,38,.06),rgba(248,113,113,.12))}
+.flow{fill:none;stroke:rgba(255,255,255,.85);stroke-width:2;stroke-dasharray:3 13;stroke-linecap:round;animation:fl .7s linear infinite}
+@keyframes fl{from{stroke-dashoffset:16}to{stroke-dashoffset:0}}
+.still .flow{animation-play-state:paused}
+.sn{fill:var(--ink);font-size:14px;font-weight:700}.sv{fill:var(--mute);font-size:12.5px}.sq{font-size:13px;font-weight:700}
+.sb{fill:#fff;font-size:13px;font-weight:800}
+/* controls */
+.ctl{grid-column:3;grid-row:2/4;padding:12px;overflow-y:auto}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 2px}
+.chip{min-height:28px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font:600 12px Inter,sans-serif;cursor:pointer;transition:background .25s,color .25s}
+.chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.field{margin-top:9px}
+.field label{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:13px}
+.field output{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--mute);font-weight:600}
+select{width:100%;height:34px;margin-top:3px;border-radius:9px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font:500 13px Inter,sans-serif;padding:0 8px}
+input[type=range]{width:100%;height:22px;margin:2px 0 0;accent-color:#2563eb;display:block}
+.st{display:inline-block;margin-top:2px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;transition:background .3s,color .3s}
+.st.ok{background:light-dark(#dcfce7,#0f3b25);color:light-dark(#166534,#86efac)}
+.st.cold{background:light-dark(#dbeafe,#132e5b);color:light-dark(#1e40af,#93c5fd)}
+.st.hot{background:light-dark(#fee2e2,#4a1515);color:light-dark(#991b1b,#fca5a5)}
+.st.warn{background:light-dark(#fef3c7,#46310a);color:light-dark(#92400e,#fcd34d)}
+.btn2{margin-top:5px;min-height:28px;width:100%;border-radius:9px;border:1px dashed var(--line);background:transparent;color:var(--ink);font:600 12px Inter,sans-serif;cursor:pointer}
+/* bottom */
+.cch{grid-column:1;grid-row:3;display:flex;flex-direction:column;padding:10px 12px 6px}
+.ctb{grid-column:2;grid-row:3;display:flex;flex-direction:column;padding:10px 12px 8px}
+.chart{flex:1;position:relative;margin-top:4px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.tw{flex:1;overflow:auto;margin-top:4px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:clamp(3px,.75vh,8px) 5px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:11.5px;color:var(--mute);font-weight:600}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+tr[data-i]{cursor:pointer}tr.sel td{background:light-dark(#eef5ff,#13243f)}
+.dot{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;color:#fff;font-weight:800;font-size:11px}
+.ax{fill:var(--mute);font-size:11px}.gl{stroke:var(--line)}.bgp{fill:var(--soft)}.dm{fill:light-dark(rgba(37,99,235,.08),rgba(96,165,250,.12));stroke:var(--mute);stroke-width:1.5}.nl{fill:var(--ink);stroke:var(--card);stroke-width:4px;paint-order:stroke;font-size:13px;font-weight:800}.trc{fill:#fff;stroke:var(--ink);stroke-width:2.5}
+/* notes */
+.notes{position:fixed;right:14px;top:62px;z-index:9;width:min(430px,calc(100vw - 28px));padding:14px 16px;opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .3s,transform .3s}
+.notes.on{opacity:1;transform:none;pointer-events:auto}
+.notes ul{margin:8px 0 0;padding-left:18px}.notes li{font-size:12.5px;color:var(--mute);margin:4px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(max-width:1250px){.csch .hd .sub{display:none}th:nth-child(7),td:nth-child(7){display:none}}
+@media(max-width:1180px){.kpi .k{display:none}.app{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) 250px}}
+@media(max-width:860px){body{overflow:auto}.app{height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:none}.app>*{grid-column:1!important;grid-row:auto!important}.top{flex-wrap:wrap}.c3d{height:400px}.csch{height:420px}.cch{height:300px}.ctl{overflow:visible}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="top">
+    <div class="ttl"><h1>Refrigeration cycle · R-134a</h1><div class="sub">Colour = temperature. Drag the 3D model, hover a pipe.</div></div>
+    <div class="card kpi"><span class="tile t-cold"><svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M5 5l14 14M19 5L5 19"/></svg></span><div><div class="n"><span id="kQL"></span><small>kW</small></div><div class="k">Cooling</div></div></div>
+    <div class="card kpi"><span class="tile t-ink"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span><div><div class="n"><span id="kW"></span><small>kW</small></div><div class="k">Compressor work</div></div></div>
+    <div class="card kpi"><span class="tile t-hot"><svg viewBox="0 0 24 24"><path d="M12 2c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5 1 1.5 2 2 3 2 0-3-1-5 0-7z"/></svg></span><div><div class="n"><span id="kQH"></span><small>kW</small></div><div class="k">Heat to room</div></div></div>
+    <div class="card kpi"><span class="tile t-teal"><svg viewBox="0 0 24 24"><path d="M3.5 17a9 9 0 1 1 17 0"/><path d="M12 14l4-5"/></svg></span><div><div class="n"><span id="kCOP"></span></div><div class="k">COP</div></div></div>
+    <button class="tbtn" id="bNotes" aria-pressed="false">Data notes</button>
+  </div>
+
+  <div class="card c3d" id="stage">
+    <div class="tools">
+      <button class="tbtn" id="bStill" aria-pressed="false" title="Freeze the 3D model: no flow, no swaying, camera locked"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>Still</button>
+      <button class="tbtn" id="bCut" aria-pressed="false">Open compressor</button>
+      <button class="tbtn" id="bLbl" aria-pressed="true">Labels</button>
+      <button class="tbtn" id="bView">Reset view</button>
+    </div>
+    <div id="labels"></div>
+    <div class="tip" id="tip"></div>
+    <div class="nogl" id="nogl">The 3D view could not start in this browser. The schematic, chart and table still work.</div>
+    <div class="legend">
+      <div class="lgrow"><span>Refrigerant temperature (°C)</span><span>small beads = liquid · big pale beads = vapor</span></div>
+      <div class="lgbar" id="lgbar"></div>
+    </div>
+  </div>
+
+  <div class="card csch">
+    <div class="hd"><h2>Schematic diagram</h2><span class="sub">same colours, same moving dot as the 3D model</span></div>
+    <div class="schw"><svg id="sch" viewBox="0 0 640 412" preserveAspectRatio="xMidYMid meet"></svg></div>
+    <div class="status" id="status"><span class="tile t-teal"><svg viewBox="0 0 24 24" id="stIco"></svg></span><div id="stTxt"></div></div>
+  </div>
+
+  <div class="card ctl">
+    <h2>Run the fridge</h2>
+    <div class="chips" id="presets"></div>
+    <div class="field"><label for="iPe">Evaporator pressure <output id="oPe"></output></label><select id="iPe" title="Lower pressure = colder boiling point inside the fridge"></select></div>
+    <div class="field"><label for="iPc">Condenser pressure <output id="oPc"></output></label><select id="iPc" title="Must be high enough that the refrigerant is hotter than the room"></select></div>
+    <div class="field"><label for="iQL">Heat added in evaporator <output id="oQL"></output></label><input type="range" id="iQL" min="0.2" max="12" step="0.01"><span class="st" id="sQL"></span>
+      <button class="btn2" id="bSat">Set heat for exactly saturated vapor</button></div>
+    <div class="field"><label for="iCond">Condenser exit <output id="oCond"></output></label><input type="range" id="iCond" min="-30" max="15" step="0.5" title="Left = not fully condensed · middle = saturated liquid · right = subcooled"><span class="st" id="sCond"></span></div>
+    <div class="field"><label for="iM">Refrigerant flow <output id="oM"></output></label><input type="range" id="iM" min="0.02" max="0.1" step="0.005"></div>
+    <div class="field"><label for="iEta">Compressor efficiency <output id="oEta"></output></label><input type="range" id="iEta" min="0.5" max="1" step="0.01" title="100% = ideal (isentropic). Real ones are about 70–85%"></div>
+  </div>
+
+  <div class="card cch">
+    <div class="hd"><h2>Property chart</h2><span><button class="chip on" id="tPh">P-h</button> <button class="chip" id="tTs">T-s</button></span></div>
+    <div class="chart" id="chart"><svg id="svg"></svg></div>
+  </div>
+
+  <div class="card ctb">
+    <div class="hd"><h2>State points 1 → 4</h2><span class="sub">kPa · °C · m³/kg · kJ/kg · kJ/kg·K</span></div>
+    <div class="tw"><table id="tbl"></table></div>
+  </div>
+</div>
+
+<div class="card notes" id="notes">
+  <h2>Data source, corrections and assumptions</h2>
+  <ul>
+    <li>Saturated data from Tables A-11 and A-12, superheated data from Table A-13 of the uploaded scan (Moran &amp; Shapiro).</li>
+    <li>Scan typos fixed after checking h = u + Pv: 0.28 MPa @ 50 °C v = 0.08992; 0.32 MPa @ 100 °C s = 1.2076; 0.40 MPa @ 30 °C s = 0.9837; 0.50 MPa sat. u = 235.64.</li>
+    <li>Straight-line interpolation between table rows. Subcooled liquid is taken as saturated liquid at the same temperature.</li>
+    <li>No pressure loss in pipes; the capillary tube keeps enthalpy the same; pipe heat gains are ignored.</li>
+    <li>Values past the last row of Table A-13 are extrapolated and flagged.</li>
+  </ul>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+// ===== R-134a property engine (data typed from the uploaded Tables A-11, A-12, A-13) =====
+const A11S=`-40 0.05164 0.0007055 0.3569 -0.04 204.45 0.00 222.88 222.88 0.0000 0.9560
+-36 0.06332 0.0007113 0.2947 4.68 206.73 4.73 220.67 225.40 0.0201 0.9506
+-32 0.07704 0.0007172 0.2451 9.47 209.01 9.52 218.37 227.90 0.0401 0.9456
+-28 0.09305 0.0007233 0.2052 14.31 211.29 14.37 216.01 230.38 0.0600 0.9411
+-26 0.10199 0.0007265 0.1882 16.75 212.43 16.82 214.80 231.62 0.0699 0.9390
+-24 0.11160 0.0007296 0.1728 19.21 213.57 19.29 213.57 232.85 0.0798 0.9370
+-22 0.12192 0.0007328 0.1590 21.68 214.70 21.77 212.32 234.08 0.0897 0.9351
+-20 0.13299 0.0007361 0.1464 24.17 215.84 24.26 211.05 235.31 0.0996 0.9332
+-18 0.14483 0.0007395 0.1350 26.67 216.97 26.77 209.76 236.53 0.1094 0.9315
+-16 0.15748 0.0007428 0.1247 29.18 218.10 29.30 208.45 237.74 0.1192 0.9298
+-12 0.18540 0.0007498 0.1068 34.25 220.36 34.39 205.77 240.15 0.1388 0.9267
+-8 0.21704 0.0007569 0.0919 39.38 222.60 39.54 203.00 242.54 0.1583 0.9239
+-4 0.25274 0.0007644 0.0794 44.56 224.84 44.75 200.15 244.90 0.1777 0.9213
+0 0.29282 0.0007721 0.0689 49.79 227.06 50.02 197.21 247.23 0.1970 0.9190
+4 0.33765 0.0007801 0.0600 55.08 229.27 55.35 194.19 249.53 0.2162 0.9169
+8 0.38756 0.0007884 0.0525 60.43 231.46 60.73 191.07 251.80 0.2354 0.9150
+12 0.44294 0.0007971 0.0460 65.83 233.63 66.18 187.85 254.03 0.2545 0.9132
+16 0.50416 0.0008062 0.0405 71.29 235.78 71.69 184.52 256.22 0.2735 0.9116
+20 0.57160 0.0008157 0.0358 76.80 237.91 77.26 181.09 258.35 0.2924 0.9102
+24 0.64566 0.0008257 0.0317 82.37 240.01 82.90 177.55 260.45 0.3113 0.9089
+26 0.68530 0.0008309 0.0298 85.18 241.05 85.75 175.73 261.48 0.3208 0.9082
+28 0.72675 0.0008362 0.0281 88.00 242.08 88.61 173.89 262.50 0.3302 0.9076
+30 0.77006 0.0008417 0.0265 90.84 243.10 91.49 172.00 263.50 0.3396 0.9070
+32 0.81528 0.0008473 0.0250 93.70 244.12 94.39 170.09 264.48 0.3490 0.9064
+34 0.86247 0.0008530 0.0236 96.58 245.12 97.31 168.14 265.45 0.3584 0.9058
+36 0.91168 0.0008590 0.0223 99.47 246.11 100.25 166.15 266.40 0.3678 0.9053
+38 0.96298 0.0008651 0.0210 102.38 247.09 103.21 164.12 267.33 0.3772 0.9047
+40 1.0164 0.0008714 0.0199 105.30 248.06 106.19 162.05 268.24 0.3866 0.9041
+42 1.0720 0.0008780 0.0188 108.25 249.02 109.19 159.94 269.14 0.3960 0.9035
+44 1.1299 0.0008847 0.0177 111.22 249.96 112.22 157.79 270.01 0.4054 0.9030
+48 1.2526 0.0008989 0.0159 117.22 251.79 118.35 153.33 271.68 0.4243 0.9017
+52 1.3851 0.0009142 0.0142 123.31 253.55 124.58 148.66 273.24 0.4432 0.9004
+56 1.5278 0.0009308 0.0127 129.51 255.23 130.93 143.75 274.68 0.4622 0.8990
+60 1.6813 0.0009488 0.0114 135.82 256.81 137.42 138.57 275.99 0.4814 0.8973
+70 2.1162 0.0010027 0.0086 152.22 260.15 154.34 124.08 278.43 0.5302 0.8918
+80 2.6324 0.0010766 0.0064 169.88 262.14 172.71 106.41 279.12 0.5814 0.8827
+90 3.2435 0.0011949 0.0046 189.82 261.34 193.69 82.63 276.32 0.6380 0.8655
+100 3.9742 0.0015443 0.0027 218.60 248.49 224.74 34.40 259.13 0.7196 0.8117`;
+const A12S=`0.06 -37.07 0.0007097 0.3100 3.41 206.12 3.46 221.27 224.72 0.0147 0.9520
+0.08 -31.21 0.0007184 0.2366 10.41 209.46 10.47 217.92 228.39 0.0440 0.9447
+0.10 -26.43 0.0007258 0.1917 16.22 212.18 16.29 215.06 231.35 0.0678 0.9395
+0.12 -22.36 0.0007323 0.1614 21.23 214.50 21.32 212.54 233.86 0.0879 0.9354
+0.14 -18.80 0.0007381 0.1395 25.66 216.52 25.77 210.27 236.04 0.1055 0.9322
+0.16 -15.62 0.0007435 0.1229 29.66 218.32 29.78 208.18 237.97 0.1211 0.9295
+0.18 -12.73 0.0007485 0.1098 33.31 219.94 33.45 206.26 239.71 0.1352 0.9273
+0.20 -10.09 0.0007532 0.0993 36.69 221.43 36.84 204.46 241.30 0.1481 0.9253
+0.24 -5.37 0.0007618 0.0834 42.77 224.07 42.95 201.14 244.09 0.1710 0.9222
+0.28 -1.23 0.0007697 0.0719 48.18 226.38 48.39 198.13 246.52 0.1911 0.9197
+0.32 2.48 0.0007770 0.0632 53.06 228.43 53.31 195.35 248.66 0.2089 0.9177
+0.36 5.84 0.0007839 0.0564 57.54 230.28 57.82 192.76 250.58 0.2251 0.9160
+0.40 8.93 0.0007904 0.0509 61.69 231.97 62.00 190.32 252.32 0.2399 0.9145
+0.50 15.74 0.0008056 0.0409 70.93 235.64 71.33 184.74 256.07 0.2723 0.9117
+0.60 21.58 0.0008196 0.0341 78.99 238.74 79.48 179.71 259.19 0.2999 0.9097
+0.70 26.72 0.0008328 0.0292 86.19 241.42 86.78 175.07 261.85 0.3242 0.9080
+0.80 31.33 0.0008454 0.0255 92.75 243.78 93.42 170.73 264.15 0.3459 0.9066
+0.90 35.53 0.0008576 0.0226 98.79 245.88 99.56 166.62 266.18 0.3656 0.9054
+1.00 39.39 0.0008695 0.0202 104.42 247.77 105.29 162.68 267.97 0.3838 0.9043
+1.20 46.32 0.0008928 0.0166 114.69 251.03 115.76 155.23 270.99 0.4164 0.9023
+1.40 52.43 0.0009159 0.0140 123.98 253.74 125.26 148.14 273.40 0.4453 0.9003
+1.60 57.92 0.0009392 0.0121 132.52 256.00 134.04 141.31 275.33 0.4714 0.8982
+1.80 62.91 0.0009631 0.0105 140.49 257.88 142.22 134.60 276.83 0.4954 0.8959
+2.00 67.49 0.0009878 0.0093 148.02 259.41 149.99 127.95 277.94 0.5178 0.8934
+2.50 77.59 0.0010562 0.0069 165.48 261.84 168.12 111.06 279.17 0.5687 0.8854
+3.00 86.22 0.0011416 0.0053 181.88 262.16 185.30 92.71 278.01 0.6156 0.8735`;
+// Superheated: "P|Tsat|T v u h s;..."  first row = Sat
+const A13S=`0.06|-37.07|S 0.31003 206.12 224.72 0.9520;-20 0.33536 217.86 237.98 1.0062;-10 0.34992 224.97 245.96 1.0371;0 0.36433 232.24 254.10 1.0675;10 0.37861 239.69 262.41 1.0973;20 0.39279 247.32 270.89 1.1267;30 0.40688 255.12 279.53 1.1557;40 0.42091 263.10 288.35 1.1844;50 0.43487 271.25 297.34 1.2126;60 0.44879 279.58 306.51 1.2405;70 0.46266 288.08 315.84 1.2681;80 0.47650 296.75 325.34 1.2954;90 0.49031 305.58 335.00 1.3224
+0.10|-26.43|S 0.19170 212.18 231.35 0.9395;-20 0.19770 216.77 236.54 0.9602;-10 0.20686 224.01 244.70 0.9918;0 0.21587 231.41 252.99 1.0227;10 0.22473 238.96 261.43 1.0531;20 0.23349 246.67 270.02 1.0829;30 0.24216 254.54 278.76 1.1122;40 0.25076 262.58 287.66 1.1411;50 0.25930 270.79 296.72 1.1696;60 0.26779 279.16 305.94 1.1977;70 0.27623 287.70 315.32 1.2254;80 0.28464 296.40 324.87 1.2528;90 0.29302 305.27 334.57 1.2799
+0.14|-18.80|S 0.13945 216.52 236.04 0.9322;-10 0.14549 223.03 243.40 0.9606;0 0.15219 230.55 251.86 0.9922;10 0.15875 238.21 260.43 1.0230;20 0.16520 246.01 269.13 1.0532;30 0.17155 253.96 277.97 1.0828;40 0.17783 262.06 286.96 1.1120;50 0.18404 270.32 296.09 1.1407;60 0.19020 278.74 305.37 1.1690;70 0.19633 287.32 314.80 1.1969;80 0.20241 296.06 324.39 1.2244;90 0.20846 304.95 334.14 1.2516;100 0.21449 314.01 344.04 1.2785
+0.18|-12.73|S 0.10983 219.94 239.71 0.9273;-10 0.11135 222.02 242.06 0.9362;0 0.11678 229.67 250.69 0.9684;10 0.12207 237.44 259.41 0.9998;20 0.12723 245.33 268.23 1.0304;30 0.13230 253.36 277.17 1.0604;40 0.13730 261.53 286.24 1.0898;50 0.14222 269.85 295.45 1.1187;60 0.14710 278.31 304.79 1.1472;70 0.15193 286.93 314.28 1.1753;80 0.15672 295.71 323.92 1.2030;90 0.16148 304.63 333.70 1.2303;100 0.16622 313.72 343.63 1.2573
+0.20|-10.09|S 0.09933 221.43 241.30 0.9253;-10 0.09938 221.50 241.38 0.9256;0 0.10438 229.23 250.10 0.9582;10 0.10922 237.05 258.89 0.9898;20 0.11394 244.99 267.78 1.0206;30 0.11856 253.06 276.77 1.0508;40 0.12311 261.26 285.88 1.0804;50 0.12758 269.61 295.12 1.1094;60 0.13201 278.10 304.50 1.1380;70 0.13639 286.74 314.02 1.1661;80 0.14073 295.53 323.68 1.1939;90 0.14504 304.47 333.48 1.2212;100 0.14932 313.57 343.43 1.2483
+0.24|-5.37|S 0.08343 224.07 244.09 0.9222;0 0.08574 228.31 248.89 0.9399;10 0.08993 236.26 257.84 0.9721;20 0.09339 244.30 266.85 1.0034;30 0.09794 252.45 275.95 1.0339;40 0.10181 260.72 285.16 1.0637;50 0.10562 269.12 294.47 1.0930;60 0.10937 277.67 303.91 1.1218;70 0.11307 286.35 313.49 1.1501;80 0.11674 295.18 323.19 1.1780;90 0.12037 304.15 333.04 1.2055;100 0.12398 313.27 343.03 1.2326
+0.28|-1.23|S 0.07193 226.38 246.52 0.9197;0 0.07240 227.37 247.64 0.9238;10 0.07613 235.44 256.76 0.9566;20 0.07972 243.59 265.91 0.9883;30 0.08320 251.83 275.12 1.0192;40 0.08660 260.17 284.42 1.0494;50 0.08992 268.64 293.81 1.0789;60 0.09319 277.23 303.32 1.1079;70 0.09641 285.96 312.95 1.1364;80 0.09960 294.82 322.71 1.1644;90 0.10275 303.83 332.60 1.1920;100 0.10587 312.98 342.62 1.2193;110 0.10897 322.27 352.78 1.2461;120 0.11205 331.71 363.08 1.2727
+0.32|2.48|S 0.06322 228.43 248.66 0.9177;10 0.06576 234.61 255.65 0.9427;20 0.06901 242.87 264.95 0.9749;30 0.07214 251.19 274.28 1.0062;40 0.07518 259.61 283.67 1.0367;50 0.07815 268.14 293.15 1.0665;60 0.08106 276.79 302.72 1.0957;70 0.08392 285.56 312.41 1.1243;80 0.08674 294.46 322.22 1.1525;90 0.08953 303.50 332.15 1.1802;100 0.09229 312.68 342.21 1.2076;110 0.09503 322.00 352.40 1.2345;120 0.09774 331.45 362.73 1.2611
+0.40|8.93|S 0.05089 231.97 252.32 0.9145;10 0.05119 232.87 253.35 0.9182;20 0.05397 241.37 262.96 0.9515;30 0.05662 249.89 272.54 0.9837;40 0.05917 258.47 282.14 1.0148;50 0.06164 267.13 291.79 1.0452;60 0.06405 275.89 301.51 1.0748;70 0.06641 284.75 311.32 1.1038;80 0.06873 293.73 321.23 1.1322;90 0.07102 302.84 331.25 1.1602;100 0.07327 312.07 341.38 1.1878;110 0.07550 321.44 351.64 1.2149;120 0.07771 330.94 362.03 1.2417;130 0.07991 340.58 372.54 1.2681;140 0.08208 350.35 383.18 1.2941
+0.50|15.74|S 0.04086 235.64 256.07 0.9117;20 0.04188 239.40 260.34 0.9264;30 0.04416 248.20 270.28 0.9597;40 0.04633 256.99 280.16 0.9918;50 0.04842 265.83 290.04 1.0229;60 0.05043 274.73 299.95 1.0531;70 0.05240 283.72 309.92 1.0825;80 0.05432 292.80 319.96 1.1114;90 0.05620 302.00 330.10 1.1397;100 0.05805 311.31 340.33 1.1675;110 0.05988 320.74 350.68 1.1949;120 0.06168 330.30 361.14 1.2218;130 0.06347 339.98 371.72 1.2484;140 0.06524 349.79 382.42 1.2746
+0.60|21.58|S 0.03408 238.74 259.19 0.9097;30 0.03581 246.41 267.89 0.9388;40 0.03774 255.45 278.09 0.9719;50 0.03958 264.48 288.23 1.0037;60 0.04134 273.54 298.35 1.0346;70 0.04304 282.66 308.48 1.0645;80 0.04469 291.86 318.67 1.0938;90 0.04631 301.14 328.93 1.1225;100 0.04790 310.53 339.27 1.1505;110 0.04946 320.03 349.70 1.1781;120 0.05099 329.64 360.24 1.2053;130 0.05251 339.38 370.88 1.2320;140 0.05402 349.23 381.64 1.2584;150 0.05550 359.21 392.52 1.2844;160 0.05698 369.32 403.51 1.3100
+0.70|26.72|S 0.02918 241.42 261.85 0.9080;30 0.02979 244.51 265.37 0.9197;40 0.03157 253.83 275.93 0.9539;50 0.03324 263.08 286.35 0.9867;60 0.03482 272.31 296.69 1.0182;70 0.03634 281.57 307.01 1.0487;80 0.03781 290.88 317.35 1.0784;90 0.03924 300.27 327.74 1.1074;100 0.04064 309.74 338.19 1.1358;110 0.04201 319.31 348.71 1.1637;120 0.04335 328.98 359.33 1.1910;130 0.04468 338.76 370.04 1.2179;140 0.04599 348.66 380.86 1.2444;150 0.04729 358.68 391.79 1.2706;160 0.04857 368.82 402.82 1.2963
+0.80|31.33|S 0.02547 243.78 264.15 0.9066;40 0.02691 252.13 273.66 0.9374;50 0.02846 261.62 284.39 0.9711;60 0.02992 271.04 294.98 1.0034;70 0.03131 280.45 305.50 1.0345;80 0.03264 289.89 316.00 1.0647;90 0.03393 299.37 326.52 1.0940;100 0.03519 308.93 337.08 1.1227;110 0.03642 318.57 347.71 1.1508;120 0.03762 328.31 358.40 1.1784;130 0.03881 338.14 369.19 1.2055;140 0.03997 348.09 380.07 1.2321;150 0.04113 358.15 391.05 1.2584;160 0.04227 368.32 402.14 1.2843;170 0.04340 378.61 413.33 1.3098;180 0.04452 389.02 424.63 1.3351
+0.90|35.53|S 0.02255 245.88 266.18 0.9054;40 0.02325 250.32 271.25 0.9217;50 0.02472 260.09 282.34 0.9566;60 0.02609 269.72 293.21 0.9897;70 0.02738 279.30 303.94 1.0214;80 0.02861 288.87 314.62 1.0521;90 0.02980 298.46 325.28 1.0819;100 0.03095 308.11 335.96 1.1109;110 0.03207 317.82 346.68 1.1392;120 0.03316 327.62 357.47 1.1670;130 0.03423 337.52 368.33 1.1943;140 0.03529 347.51 379.27 1.2211;150 0.03633 357.61 390.31 1.2475;160 0.03736 367.82 401.44 1.2735;170 0.03838 378.14 412.68 1.2992;180 0.03939 388.57 424.02 1.3245
+1.00|39.39|S 0.02020 247.77 267.97 0.9043;40 0.02029 248.39 268.68 0.9066;50 0.02171 258.48 280.19 0.9428;60 0.02301 268.35 291.36 0.9768;70 0.02423 278.11 302.34 1.0093;80 0.02538 287.82 313.20 1.0405;90 0.02649 297.53 324.01 1.0707;100 0.02755 307.27 334.82 1.1000;110 0.02858 317.06 345.65 1.1286;120 0.02959 326.93 356.52 1.1567;130 0.03058 336.88 367.46 1.1841;140 0.03154 346.92 378.46 1.2111;150 0.03250 357.06 389.56 1.2376;160 0.03344 367.31 400.74 1.2638;170 0.03436 377.66 412.02 1.2895;180 0.03528 388.12 423.40 1.3149
+1.20|46.32|S 0.01663 251.03 270.99 0.9023;50 0.01712 254.98 275.52 0.9164;60 0.01835 265.42 287.44 0.9527;70 0.01947 275.59 298.96 0.9868;80 0.02051 285.62 310.24 1.0192;90 0.02150 295.59 321.39 1.0503;100 0.02244 305.54 332.47 1.0804;110 0.02335 315.50 343.52 1.1096;120 0.02423 325.51 354.58 1.1381;130 0.02508 335.58 365.68 1.1660;140 0.02592 345.73 376.83 1.1933;150 0.02674 355.95 388.04 1.2201;160 0.02754 366.27 399.33 1.2465;170 0.02834 376.69 410.70 1.2724;180 0.02912 387.21 422.16 1.2980
+1.40|52.43|S 0.01405 253.74 273.40 0.9003;60 0.01495 262.17 283.10 0.9297;70 0.01603 272.87 295.31 0.9658;80 0.01701 283.29 307.10 0.9997;90 0.01792 293.55 318.63 1.0319;100 0.01878 303.73 330.02 1.0628;110 0.01960 313.88 341.32 1.0927;120 0.02039 324.05 352.59 1.1218;130 0.02115 334.25 363.86 1.1501;140 0.02189 344.50 375.15 1.1777;150 0.02262 354.82 386.49 1.2048;160 0.02333 365.22 397.89 1.2315;170 0.02403 375.71 409.36 1.2576;180 0.02472 386.29 420.90 1.2834;190 0.02541 396.96 432.53 1.3088;200 0.02608 407.73 444.24 1.3338
+1.60|57.92|S 0.01208 256.00 275.33 0.8982;60 0.01233 258.48 278.20 0.9069;70 0.01340 269.89 291.33 0.9457;80 0.01435 280.78 303.74 0.9813;90 0.01521 291.39 315.72 1.0148;100 0.01601 301.84 327.46 1.0467;110 0.01677 312.20 339.04 1.0773;120 0.01750 322.53 350.53 1.1069;130 0.01820 332.87 361.99 1.1357;140 0.01887 343.24 373.44 1.1638;150 0.01953 353.66 384.91 1.1912;160 0.02017 364.15 396.43 1.2181;170 0.02080 374.71 407.99 1.2445;180 0.02142 385.35 419.62 1.2704;190 0.02203 396.08 431.33 1.2960;200 0.02263 406.90 443.11 1.3212`;
+const K=['T','P','vf','vg','uf','ug','hf','hfg','hg','sf','sg'];
+const A11=A11S.split('\n').map(l=>{const a=l.trim().split(/\s+/).map(Number);const o={};K.forEach((k,i)=>o[k]=a[i]);return o});
+const A12=A12S.split('\n').map(l=>{const a=l.trim().split(/\s+/).map(Number);return{P:a[0],T:a[1],vf:a[2],vg:a[3],uf:a[4],ug:a[5],hf:a[6],hfg:a[7],hg:a[8],sf:a[9],sg:a[10]}});
+const A13=A13S.split('\n').map(l=>{const [p,ts,rows]=l.split('|');const Ts=+ts;return{P:+p,Tsat:Ts,rows:rows.split(';').map(r=>{const a=r.trim().split(/\s+/);return{T:a[0]==='S'?Ts:+a[0],v:+a[1],u:+a[2],h:+a[3],s:+a[4],sat:a[0]==='S'}})}});
+const PE_LIST=[0.06,0.10,0.14,0.18,0.20,0.24,0.28,0.32,0.40], PC_LIST=[0.50,0.60,0.70,0.80,0.90,1.00,1.20,1.40,1.60];
+function interpRow(tab,key,val,keys,useLog){
+  const g=r=>useLog?Math.log(r[key]):r[key];const x=useLog?Math.log(val):val;
+  let i=0;while(i<tab.length-2&&x>g(tab[i+1]))i++;
+  const a=tab[i],b=tab[i+1],f=(x-g(a))/(g(b)-g(a));const o={};
+  keys.forEach(k=>o[k]=a[k]+(b[k]-a[k])*f);o.ext=f<0||f>1;return o;
+}
+const satT=T=>interpRow(A11,'T',T,K);
+const satP=P=>interpRow(A12,'P',P,['P','T','vf','vg','uf','ug','hf','hfg','hg','sf','sg'],true);
+const TfromHf=h=>interpRow(A11,'hf',h,['T']).T;
+function shTable(P){return A13.find(t=>Math.abs(t.P-P)<1e-6)}
+function shBy(P,key,val){
+  const t=shTable(P);if(t)return interpRow(t.rows,key,val,['T','v','u','h','s']);
+  // between two table pressures (log-P blend)
+  let i=0;while(i<A13.length-2&&P>A13[i+1].P)i++;
+  const a=interpRow(A13[i].rows,key,val,['T','v','u','h','s']),b=interpRow(A13[i+1].rows,key,val,['T','v','u','h','s']);
+  const f=(Math.log(P)-Math.log(A13[i].P))/(Math.log(A13[i+1].P)-Math.log(A13[i].P));const o={};
+  ['T','v','u','h','s'].forEach(k=>o[k]=a[k]+(b[k]-a[k])*f);o.ext=a.ext||b.ext;return o;
+}
+function stateFromPh(P,h){
+  const S=satP(P),kPa=P*1000;
+  if(h<S.hf-1e-9){const T=Math.max(-40,TfromHf(h)),L=satT(T);
+    return{P,h,T,Tsat:S.T,x:null,region:'sub',v:L.vf,s:L.sf,u:h-kPa*L.vf,ext:T<=-40}}
+  if(h<=S.hg+1e-9){const x=Math.min(1,Math.max(0,(h-S.hf)/S.hfg));
+    return{P,h,T:S.T,Tsat:S.T,x,region:x<=1e-4?'satL':x>=1-1e-4?'satV':'wet',v:S.vf+x*(S.vg-S.vf),s:S.sf+x*(S.sg-S.sf),u:S.uf+x*(S.ug-S.uf)}}
+  const r=shBy(P,'h',h);return{P,h,T:r.T,Tsat:S.T,x:null,region:'sh',v:r.v,s:r.s,u:r.u,ext:r.ext}
+}
+function stateFromPs(P,s){
+  const S=satP(P);
+  if(s<=S.sg){const x=Math.max(0,(s-S.sf)/(S.sg-S.sf));return stateFromPh(P,S.hf+x*S.hfg)}
+  const r=shBy(P,'s',s);return{P,h:r.h,T:r.T,Tsat:S.T,x:null,region:'sh',v:r.v,s:r.s,u:r.u,ext:r.ext}
+}
+function hMaxEvap(P){const t=shTable(P);return t.rows[t.rows.length-1].h}
+function cycle(I){
+  const se=satP(I.Pe),sc=satP(I.Pc);let h3;
+  if(I.cond>0){h3=satT(Math.max(-40,sc.T-I.cond)).hf}else if(I.cond<0){h3=sc.hf+(-I.cond/100)*sc.hfg}else h3=sc.hf;
+  const s3=stateFromPh(I.Pc,h3),s4=stateFromPh(I.Pe,h3);
+  const h1=Math.min(h3+I.QL/I.m,hMaxEvap(I.Pe));const s1=stateFromPh(I.Pe,h1);
+  const s2s=stateFromPs(I.Pc,s1.s);const h2=h1+(s2s.h-h1)/I.eta;const s2=stateFromPh(I.Pc,h2);
+  const QL=I.m*(h1-h3),W=I.m*(h2-h1),QH=I.m*(h2-h3);
+  return{se,sc,st:[null,s1,s2,s3,s4],s2s,QL,W,QH,COP:QL/W,qL:h1-h3,w:h2-h1,qH:h2-h3}
+}
+if(typeof module!=='undefined')module.exports={cycle,stateFromPh,stateFromPs,satP,satT,A11,A12,A13,hMaxEvap};
+
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const IN={Pe:0.14,Pc:0.80,m:0.05,eta:1,cond:0,QL:7.13};
+let C=null,MU=[0,.1,.3,.35,.45,.5,.7,.85],PROF=[],SEL=0,CH='ph',tracerU=0,STILL=false,HAS3D=false;
+const NS=720;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fmt=(v,d=2)=>v==null||isNaN(v)?'—':(Math.abs(v)<5e-13?0:v).toFixed(d).replace('-','−');
+const REG={sub:'Subcooled liquid',satL:'Saturated liquid',wet:'Liquid + vapor mix',satV:'Saturated vapor',sh:'Superheated vapor'},RS2={sub:'Subcooled liq.',satL:'Sat. liquid',wet:'Liquid + vapor',satV:'Sat. vapor',sh:'Superheated'};
+const vfrac=s=>s.region==='sub'||s.region==='satL'?0:s.region==='wet'?s.x:1;
+const STOPS=[[-40,'#1d3fbf'],[-20,'#2563eb'],[-5,'#0ea5e9'],[10,'#14b8a6'],[22,'#eab308'],[35,'#f97316'],[55,'#dc2626'],[90,'#7f1d1d']];
+const hx=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255);
+const SRGB=STOPS.map(s=>[s[0],hx(s[1])]);
+function tcol(T){if(T<=SRGB[0][0])return SRGB[0][1];for(let i=1;i<SRGB.length;i++)if(T<=SRGB[i][0]){const a=SRGB[i-1],b=SRGB[i],f=(T-a[0])/(b[0]-a[0]);return a[1].map((v,k)=>v+(b[1][k]-v)*f)}return SRGB[SRGB.length-1][1]}
+const tcss=T=>'rgb('+tcol(T).map(v=>Math.round(v*255)).join(',')+')';
+const TMIN=-40,TMAX=90,tpos=T=>Math.max(0,Math.min(100,(T-TMIN)/(TMAX-TMIN)*100));
+$('lgbar').style.background='linear-gradient(90deg,'+STOPS.map(s=>s[1]+' '+tpos(s[0])+'%').join(',')+')';
+$('lgbar').innerHTML=[1,2,3,4].map(i=>`<i id="lgi${i}"></i><b id="lgb${i}">${i}</b>`).join('')+[-40,0,40,80].map(t=>`<b class="tk" style="left:${tpos(t)}%">${t}°</b>`).join('');
+
+/* ---------- inputs ---------- */
+$('iPe').innerHTML=PE_LIST.map(p=>`<option value="${p}">${(p*1000).toFixed(0)} kPa · boils at ${satP(p).T.toFixed(1)} °C</option>`).join('');
+$('iPc').innerHTML=PC_LIST.map(p=>`<option value="${p}">${(p*1000).toFixed(0)} kPa · condenses at ${satP(p).T.toFixed(1)} °C</option>`).join('');
+function h4now(){const sc=satP(IN.Pc);return IN.cond>0?satT(Math.max(-40,sc.T-IN.cond)).hf:IN.cond<0?sc.hf+(-IN.cond/100)*sc.hfg:sc.hf}
+function qlFor(t){const h4=h4now(),se=satP(IN.Pe);let h1;if(t.sat)h1=se.hg;else if(t.x!=null)h1=se.hf+t.x*se.hfg;else h1=shBy(IN.Pe,'T',se.T+t.sh).h;return IN.m*(h1-h4)}
+const PRESETS=[{n:'Ideal textbook',set:{eta:1,cond:0},t:{sat:1}},{n:'Real fridge',set:{eta:.8,cond:4},t:{sh:6}},{n:'Too little heat',set:{eta:.85,cond:2},t:{x:.85}},{n:'Overloaded',set:{eta:.75,cond:0},t:{sh:30}},{n:'Poor condensing',set:{eta:.85,cond:-15},t:{sh:4}}];
+$('presets').innerHTML=PRESETS.map((p,i)=>`<button class="chip${i?'':' on'}" data-i="${i}">${p.n}</button>`).join('');
+$('presets').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const p=PRESETS[+b.dataset.i];Object.assign(IN,p.set);IN.QL=qlFor(p.t);
+  document.querySelectorAll('#presets .chip').forEach(c=>c.classList.toggle('on',c===b));syncInputs();update()});
+function clearPreset(){document.querySelectorAll('#presets .chip').forEach(c=>c.classList.remove('on'))}
+function qlMax(){return IN.m*(hMaxEvap(IN.Pe)-h4now())}
+function syncInputs(){const mx=qlMax();IN.QL=Math.min(IN.QL,mx);$('iQL').max=mx.toFixed(2);
+  $('iPe').value=IN.Pe;$('iPc').value=IN.Pc;$('iQL').value=IN.QL;$('iCond').value=IN.cond;$('iM').value=IN.m;$('iEta').value=IN.eta}
+[['iPe','Pe'],['iPc','Pc'],['iQL','QL'],['iCond','cond'],['iM','m'],['iEta','eta']].forEach(([id,k])=>{
+  $(id).addEventListener('input',e=>{IN[k]=parseFloat(e.target.value);clearPreset();if(k!=='QL')syncInputs();update()})});
+$('bSat').addEventListener('click',()=>{IN.QL=qlFor({sat:1});clearPreset();syncInputs();update()});
+$('bNotes').addEventListener('click',e=>{const on=!$('notes').classList.contains('on');$('notes').classList.toggle('on',on);e.currentTarget.setAttribute('aria-pressed',on)});
+$('bStill').addEventListener('click',e=>{STILL=!STILL;e.currentTarget.setAttribute('aria-pressed',STILL);$('app').classList.toggle('still',STILL);if(window.SCENE)SCENE.still(STILL)});
+
+/* ---------- profile along the loop ---------- */
+function lerpS(a,b,t,zone){const P=Math.exp(Math.log(a.P)+(Math.log(b.P)-Math.log(a.P))*t),vf=vfrac(a)+(vfrac(b)-vfrac(a))*t;
+  return{P,h:a.h+(b.h-a.h)*t,T:a.T+(b.T-a.T)*t,s:a.s+(b.s-a.s)*t,v:a.v+(b.v-a.v)*t,region:vf>=1?'sh':'wet',x:vf<1?vf:null,vf,zone}}
+function stateAt(u){const [u0,u1,u2,u3,u4,u5,u6,u7]=MU,s=C.st,f=(a,b)=>(u-a)/(b-a);let o,z;
+  if(u<u1){o=s[2];z='Discharge line'}
+  else if(u<u2){o=stateFromPh(IN.Pc,s[2].h+(s[3].h-s[2].h)*f(u1,u2));z='Condenser'}
+  else if(u<u3){o=s[3];z='Liquid line · filter dryer'}
+  else if(u<u4){const t=f(u3,u4);o=stateFromPh(Math.exp(Math.log(IN.Pc)+(Math.log(IN.Pe)-Math.log(IN.Pc))*t),s[3].h);z='Capillary tube'}
+  else if(u<u5){o=s[4];z='Evaporator inlet'}
+  else if(u<u6){o=stateFromPh(IN.Pe,s[4].h+(s[1].h-s[4].h)*f(u5,u6));z='Evaporator'}
+  else if(u<u7){o=s[1];z='Suction line'}
+  else return lerpS(s[1],s[2],f(u7,1),'Inside compressor');
+  return Object.assign({},o,{zone:z,vf:vfrac(o)})}
+function buildProfile(){PROF=[];for(let i=0;i<=NS;i++)PROF.push(stateAt(i/NS))}
+const profAt=u=>PROF[Math.max(0,Math.min(NS,Math.round(((u%1)+1)%1*NS)))];
+
+/* ---------- schematic ---------- */
+const SEG=(()=>{const cond=[[560,60]];for(let i=0;i<7;i++){const xe=i%2?560:440;cond.push([xe,60+30*i]);if(i<6)cond.push([xe,90+30*i])}
+  const ev=[[220,50]];for(let i=0;i<5;i++){const xe=i%2?220:80;ev.push([xe,50+30*i]);if(i<4)ev.push([xe,80+30*i])}
+  const cap=[[372,170]];for(let y=164,k=0;y>=76;y-=6,k++)cap.push([k%2?384:360,y]);cap.push([372,70]);
+  const raw=[[[334,340],[590,340],[590,60],[560,60]],cond,[[440,240],[372,240],[372,170]],cap,[[372,70],[372,50],[220,50]],ev,[[80,170],[50,170],[50,340],[266,340]],[[266,340],[334,340]]];
+  return raw.map(p=>{const L=[0];for(let i=1;i<p.length;i++)L.push(L[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));return{p,L,len:L[L.length-1]}})})();
+function segPt(sg,f){const d=Math.max(0,Math.min(1,f))*sg.len;let i=1;while(i<sg.L.length-1&&sg.L[i]<d)i++;const a=sg.p[i-1],b=sg.p[i],t=(d-sg.L[i-1])/((sg.L[i]-sg.L[i-1])||1);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]}
+const muEnd=k=>k<7?MU[k+1]:1;
+function pt2D(u){u=((u%1)+1)%1;let k=7;for(let i=0;i<7;i++)if(u<MU[i+1]){k=i;break}return segPt(SEG[k],(u-MU[k])/(muEnd(k)-MU[k]))}
+const up=x=>`<path d="M${x} 232V199m-6 8l6-9 6 9" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+const dn=x=>`<path d="M${x} 258V283m-6-8l6 9 6-9" fill="none" stroke="#dc2626" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+$('sch').innerHTML=`<rect class="bx cold" x="66" y="36" width="168" height="148" rx="12"/><rect class="bx hot" x="426" y="46" width="148" height="208" rx="12"/>
+<g id="schP"></g><path class="flow" d="M${SEG.map(s=>s.p.map(q=>q.join(' ')).join('L')).join('L')}Z"/>
+<rect x="361" y="190" width="22" height="38" rx="7" fill="#c9773f" stroke="#8a4f26"/>
+<circle cx="300" cy="340" r="34" fill="#2b3038" stroke="#fff" stroke-width="2"/><path d="M291 326l22 14-22 14z" fill="#fff"/>
+${[110,150,190].map(up).join('')}${[485,515,545].map(dn).join('')}
+<text class="sn" x="150" y="27" text-anchor="middle">Evaporator</text><text class="sn" x="500" y="37" text-anchor="middle">Condenser</text>
+<text class="sn" x="350" y="112" text-anchor="end">Capillary tube</text><text class="sv" id="tK" x="350" y="128" text-anchor="end"></text>
+<text class="sv" x="352" y="213" text-anchor="end">Filter dryer</text>
+<text class="sq" id="tE" x="150" y="251" text-anchor="middle" fill="#2563eb"></text><text class="sv" id="dE" x="150" y="267" text-anchor="middle"></text>
+<text class="sq" id="tC" x="580" y="301" text-anchor="end" fill="#dc2626"></text><text class="sv" id="dC" x="580" y="317" text-anchor="end"></text>
+<text class="sn" id="tW" x="300" y="404" text-anchor="middle"></text>
+<g id="schB"></g><circle id="schT" class="trc" r="6"/>`;
+const BPOS={1:[140,340,364],2:[470,340,364],3:[406,240,264],4:[296,50,15]};
+function drawSch(){const s=C.st;let g='';
+  SEG.forEach((sg,k)=>{const n=Math.max(1,Math.round(sg.len/7)),w=k===3?4:7;for(let i=0;i<n;i++){const a=segPt(sg,i/n),b=segPt(sg,(i+1)/n),u=MU[k]+(muEnd(k)-MU[k])*(i+.5)/n;
+    g+=`<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${tcss(profAt(u).T)}" stroke-width="${w}" stroke-linecap="round"/>`}});
+  $('schP').innerHTML=g;
+  const ph=q=>q.region==='wet'?`Mix, x = ${fmt(q.x,2)}`:q.region==='sh'?`Superheated +${fmt(q.T-q.Tsat,1)} °C`:q.region==='sub'?`Subcooled −${fmt(q.Tsat-q.T,1)} °C`:REG[q.region];
+  $('schB').innerHTML=[1,2,3,4].map(i=>{const [x,y,ty]=BPOS[i],q=s[i];return`<g data-i="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${SEL===i?15:12}" fill="${tcss(q.T)}" stroke="#fff" stroke-width="2.5"/><text class="sb" x="${x}" y="${y+4.5}" text-anchor="middle">${i}</text><text class="sn" x="${x}" y="${ty}" text-anchor="middle" style="font-size:13px">${fmt(q.T,1)} °C · ${fmt(q.P*1000,0)} kPa</text><text class="sv" x="${x}" y="${ty+15}" text-anchor="middle">${ph(q)}</text></g>`}).join('');
+  const sg=v=>(v>0?'+':'')+fmt(v,1);
+  $('tE').textContent=`Heat in from food ${fmt(C.QL,2)} kW`;$('dE').textContent=`Δh ${sg(s[1].h-s[4].h)} kJ/kg · x ${fmt(s[4].x,2)} → ${s[1].x==null?'vapor':fmt(s[1].x,2)}`;
+  $('tC').textContent=`Heat out to room ${fmt(C.QH,2)} kW`;$('dC').textContent=`Δh ${sg(s[3].h-s[2].h)} kJ/kg`;
+  $('tK').textContent=`Δh = 0 · flashes to x ${fmt(s[4].x,2)}`;
+  $('tW').textContent=`Compressor · work in ${fmt(C.W,2)} kW · Δh ${sg(s[2].h-s[1].h)} kJ/kg`}
+$('schB').addEventListener('click',e=>{const g=e.target.closest('g[data-i]');if(g)selectState(+g.dataset.i)});
+
+/* ---------- UI render ---------- */
+const ICO={ok:'<path d="M5 12l5 5 9-10"/>',warn:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>'};
+function update(){
+  C=cycle(IN);buildProfile();const s=C.st,se=C.se,sc=C.sc;
+  $('oPe').textContent=fmt(se.T,1)+' °C';$('oPc').textContent=fmt(sc.T,1)+' °C';
+  $('oQL').textContent=fmt(IN.QL,2)+' kW';$('oM').textContent=fmt(IN.m,3)+' kg/s';$('oEta').textContent=Math.round(IN.eta*100)+' %';
+  const c=IN.cond;$('oCond').textContent=c>0?fmt(c,1)+' °C subcooling':c<0?fmt(-c,0)+'% vapor left':'saturated liquid';
+  const r1=s[1].region,sQ=$('sQL');
+  if(r1==='wet'){sQ.className='st warn';sQ.textContent=`Leaves wet: ${fmt((1-s[1].x)*100,0)}% still liquid`}
+  else if(r1==='satV'){sQ.className='st ok';sQ.textContent='Leaves as saturated vapor'}
+  else{sQ.className='st hot';sQ.textContent=`Superheated by ${fmt(s[1].T-se.T,1)} °C → ${fmt(s[1].T,1)} °C`}
+  const sC=$('sCond');
+  if(c>0){sC.className='st cold';sC.textContent=`Subcooled liquid at ${fmt(s[3].T,1)} °C`}
+  else if(c<0){sC.className='st warn';sC.textContent=`Mixture, quality x = ${fmt(s[3].x,2)}`}
+  else{sC.className='st ok';sC.textContent=`Saturated liquid at ${fmt(s[3].T,1)} °C`}
+  $('kQL').textContent=fmt(C.QL,2);$('kW').textContent=fmt(C.W,2);$('kQH').textContent=fmt(C.QH,2);$('kCOP').textContent=fmt(C.COP,2);
+  const W=[];
+  if(r1==='wet')W.push(`Liquid is reaching the compressor (x = ${fmt(s[1].x,2)}). Add heat or lower the flow.`);
+  if(c<0)W.push(`Vapor enters the capillary tube (x = ${fmt(s[3].x,2)}), so cooling drops to ${fmt(C.qL,1)} kJ/kg.`);
+  if(s[2].T>110)W.push(`Discharge gas is very hot (${fmt(s[2].T,0)} °C).`);
+  if(s[2].ext)W.push('Compressor outlet is beyond Table A-13, so it is extrapolated.');
+  if(IN.QL>=qlMax()-0.01)W.push('Heat added is at the table limit for this pressure.');
+  const bad=W.length>0,msg=bad?W.join(' '):(r1==='satV'&&c===0&&IN.eta===1?'Ideal cycle: saturated vapor into the compressor, saturated liquid out of the condenser.':'Healthy cycle: only vapor reaches the compressor, only liquid reaches the capillary tube.');
+  $('status').classList.toggle('bad',bad);$('status').firstElementChild.className='tile '+(bad?'t-amber':'t-teal');$('stIco').innerHTML=ICO[bad?'warn':'ok'];$('stTxt').textContent=msg;$('stTxt').title=msg;
+  const NM=['','Compressor inlet','Compressor outlet','Condenser outlet','Evaporator inlet'];
+  $('tbl').innerHTML='<tr><th>#</th><th>Phase</th><th>P</th><th>T</th><th>x</th><th>v</th><th>u</th><th>h</th><th>s</th></tr>'+
+   [1,2,3,4].map(i=>{const q=s[i];return`<tr data-i="${i}" title="${NM[i]}" class="${SEL===i?'sel':''}"><td><span class="dot" style="background:${tcss(q.T)}">${i}</span></td><td>${RS2[q.region]}</td><td>${fmt(q.P*1000,0)}</td><td>${fmt(q.T,1)}</td><td>${q.x==null?'—':fmt(q.x,3)}</td><td>${fmt(q.v,5)}</td><td>${fmt(q.u,1)}</td><td>${fmt(q.h,2)}</td><td>${fmt(q.s,4)}</td></tr>`}).join('');
+  [1,2,3,4].forEach(i=>{$('lgi'+i).style.left=$('lgb'+i).style.left=tpos(s[i].T)+'%'});
+  drawSch();drawChart();if(window.SCENE)SCENE.refresh();
+}
+$('tbl').addEventListener('click',e=>{const r=e.target.closest('tr[data-i]');if(r)selectState(+r.dataset.i)});
+function selectState(i){SEL=SEL===i?0:i;document.querySelectorAll('#tbl tr[data-i]').forEach(r=>r.classList.toggle('sel',+r.dataset.i===SEL));drawSch();drawChart()}
+
+/* ---------- chart ---------- */
+let MAP=null;
+$('tPh').onclick=()=>{CH='ph';$('tPh').classList.add('on');$('tTs').classList.remove('on');drawChart()};
+$('tTs').onclick=()=>{CH='ts';$('tTs').classList.add('on');$('tPh').classList.remove('on');drawChart()};
+function drawChart(){const svg=$('svg'),W=svg.clientWidth,H=svg.clientHeight;if(!W||H<60||!C)return;
+  const m={l:44,r:8,t:6,b:32},pw=W-m.l-m.r,ph=H-m.t-m.b,s=C.st,small=W<380||H<170;let X,Y,xs,ys,xl,yl,dome,pt,labels;
+  if(CH==='ph'){const hmax=Math.max(380,s[2].h+20),pmin=0.04,pmax=Math.max(2.2,IN.Pc*1.6);
+    X=h=>m.l+h/hmax*pw;Y=P=>m.t+ph-(Math.log(P)-Math.log(pmin))/(Math.log(pmax)-Math.log(pmin))*ph;
+    xs=[0,100,200,300].concat(hmax>420?[400]:[]);ys=[0.05,0.1,0.2,0.5,1,2];xl='Enthalpy h (kJ/kg)';yl='P (MPa)';
+    dome=A12.map(r=>[X(r.hf),Y(r.P)]).concat(A12.slice().reverse().map(r=>[X(r.hg),Y(r.P)]));
+    pt=q=>[X(q.h),Y(q.P)];labels=[[X(6),Y(pmax*0.72),'Liquid','start'],[X(150),Y(0.058),'Liquid + vapor','middle'],[X(hmax-4),Y(0.058),'Superheated','end']];
+  }else{const tmax=Math.max(90,Math.ceil((s[2].T+15)/10)*10),smax=Math.max(1.3,s[2].s+0.08);
+    X=v=>m.l+v/smax*pw;Y=T=>m.t+ph-(T+45)/(tmax+45)*ph;xs=[0,0.25,0.5,0.75,1,1.25];ys=[-40,0,40,80].concat(tmax>=130?[120]:[]);xl='Entropy s (kJ/kg·K)';yl='T (°C)';
+    dome=A11.map(r=>[X(r.sf),Y(r.T)]).concat(A11.slice().reverse().map(r=>[X(r.sg),Y(r.T)]));
+    pt=q=>[X(q.s),Y(q.T)];labels=[[X(0.04),Y(tmax-10),'Liquid','start'],[X(0.55),Y(-33),'Liquid + vapor','middle'],[X(smax-0.02),Y(-33),'Superheated','end']];
+  }
+  MAP={pt};
+  let g=`<rect class="bgp" x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" rx="8"/>`;
+  xs.forEach(v=>{const x=X(v);g+=`<line x1="${x}" x2="${x}" y1="${m.t}" y2="${m.t+ph}" class="gl"/><text class="ax" x="${x}" y="${m.t+ph+13}" text-anchor="middle">${v}</text>`});
+  ys.forEach(v=>{const y=Y(v);g+=`<line x1="${m.l}" x2="${m.l+pw}" y1="${y}" y2="${y}" class="gl"/><text class="ax" x="${m.l-5}" y="${y+4}" text-anchor="end">${v}</text>`});
+  g+=`<text class="ax" x="${m.l+pw/2}" y="${H-3}" text-anchor="middle">${xl}</text><text class="ax" transform="translate(10 ${m.t+ph/2}) rotate(-90)" text-anchor="middle">${yl}</text>`;
+  g+=`<clipPath id="cp"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath><g clip-path="url(#cp)"><path d="M${dome.map(p=>p.map(n=>n.toFixed(1)).join(',')).join('L')}" class="dm"/>`;
+  if(!small)labels.forEach(l=>g+=`<text x="${l[0]}" y="${l[1]}" class="ax" font-weight="600" text-anchor="${l[3]}">${l[2]}</text>`);
+  for(let i=0;i<NS;i+=3){const a=pt(PROF[i]),b=pt(PROF[Math.min(NS,i+3)]);g+=`<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${tcss(PROF[i].T)}" stroke-width="3.5" stroke-linecap="round"/>`}
+  g+='</g>';
+  [1,2,3,4].forEach(i=>{const p=pt(s[i]),dx=i===2||i===1?9:-9,dy=i===2||i===3?-8:15;g+=`<circle cx="${p[0]}" cy="${p[1]}" r="${SEL===i?9:6.5}" fill="${tcss(s[i].T)}" stroke="#fff" stroke-width="2"/><text x="${p[0]+dx}" y="${p[1]+dy}" class="nl" text-anchor="${dx>0?'start':'end'}">${i}</text>`});
+  g+=`<circle id="trc" class="trc" r="5.5"/>`;
+  svg.innerHTML=g;moveTracer();
+}
+const schT=$('schT');
+function moveTracer(){if(!PROF.length)return;const q=pt2D(tracerU);schT.setAttribute('cx',q[0]);schT.setAttribute('cy',q[1]);
+  const c=document.getElementById('trc');if(c&&MAP){const p=MAP.pt(profAt(tracerU));c.setAttribute('cx',p[0]);c.setAttribute('cy',p[1])}}
+const roC=new ResizeObserver(drawChart);roC.observe($('chart'));
+
+/* ---------- 3D scene ---------- */
+function init3D(){
+  const stage=$('stage');
+  if(!window.THREE||!THREE.OrbitControls)throw new Error('three.js not loaded');
+  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  stage.prepend(renderer.domElement);
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(35,1,0.1,200);
+  const ctr=new THREE.OrbitControls(camera,renderer.domElement);ctr.enableDamping=true;ctr.dampingFactor=.08;ctr.minDistance=6;ctr.maxDistance=60;
+  let lastInt=-1e9;ctr.addEventListener('start',()=>lastInt=performance.now());ctr.addEventListener('end',()=>lastInt=performance.now());
+  scene.add(new THREE.HemisphereLight(0xffffff,0x8090a0,0.85));
+  const sun=new THREE.DirectionalLight(0xffffff,0.85);sun.position.set(6,12,9);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+  Object.assign(sun.shadow.camera,{left:-11,right:11,top:11,bottom:-11,near:1,far:40});scene.add(sun);
+  const fill=new THREE.DirectionalLight(0xdde8ff,0.35);fill.position.set(-8,4,-6);scene.add(fill);
+  const ground=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.ShadowMaterial({opacity:.13}));ground.rotation.x=-Math.PI/2;ground.position.y=-4.3;ground.receiveShadow=true;scene.add(ground);
+  const V=(x,y,z=0)=>new THREE.Vector3(x,y,z);
+  /* pipe path */
+  const P=[],R=[],MK={};const add=(x,y,z,r,mk)=>{P.push(V(x,y,z));R.push(r);if(mk!=null)MK[mk]=P.length-1};
+  add(1.05,-3.35,0,0,0);add(6.7,-3.35,0,.45);add(6.7,3.0,0,.45);add(5.9,3.0,0,0,1);
+  const cy=[3.0,2.32,1.64,0.96,0.28,-0.40,-1.08];
+  for(let i=0;i<7;i++){const xe=i%2?5.9:3.3;add(xe,cy[i],0,i===6?0:.32,i===6?2:null);if(i<6)add(xe,cy[i+1],0,.32)}
+  add(2.2,-1.08,0,.3);
+  const HX=2.48,HR=.28,turns=8,y0=0.55,y1=2.85,nH=turns*18;
+  for(let k=0;k<=nH;k++){const th=Math.PI+k/nH*turns*2*Math.PI;add(HX+HR*Math.cos(th),y0+(y1-y0)*k/nH,HR*Math.sin(th),.04,k===0?3:k===nH?4:null)}
+  add(2.2,3.4,0,.3);add(-0.9,3.4,0,0,5);
+  const ey=[3.4,2.9,2.4,1.9,1.4];
+  for(let i=0;i<5;i++){const xe=i%2?-0.9:-4.3;add(xe,ey[i],0,i===4?0:.24,i===4?6:null);if(i<4)add(xe,ey[i+1],0,.24)}
+  add(-4.95,1.4,0,.4);add(-4.95,-3.35,0,.4);add(-1.05,-3.35,0,0,7);add(-0.45,-3.35,0,.2);add(0,-2.8,0,.2);add(0.45,-3.35,0,.2);
+  const path=new THREE.CurvePath(),n=P.length,cor=[];
+  for(let i=0;i<n;i++){const p=P[i],a=P[(i-1+n)%n],b=P[(i+1)%n],r=Math.min(R[i],p.distanceTo(a)*.45,p.distanceTo(b)*.45);
+    cor.push([p.clone().add(a.clone().sub(p).normalize().multiplyScalar(r)),p,p.clone().add(b.clone().sub(p).normalize().multiplyScalar(r))])}
+  for(let i=0;i<n;i++){const pi=cor[i][0],p=cor[i][1],po=cor[i][2],nx=cor[(i+1)%n][0];if(pi.distanceTo(po)>1e-4)path.add(new THREE.QuadraticBezierCurve3(pi,p,po));if(po.distanceTo(nx)>1e-4)path.add(new THREE.LineCurve3(po,nx))}
+  const NSP=2400,SP=[];for(let i=0;i<=NSP;i++)SP.push(path.getPointAt(i/NSP));
+  const uOf=v=>{let bi=0,bd=1e9;SP.forEach((p,i)=>{const d=p.distanceToSquared(v);if(d<bd){bd=d;bi=i}});return bi/NSP};
+  const mu=[0,1,2,3,4,5,6,7].map(k=>uOf(P[MK[k]]));mu[0]=0;
+  for(let k=1;k<8;k++)if(!(mu[k]>mu[k-1]))throw new Error('path order');
+  MU=mu;
+  const capR=u=>u>=MU[3]&&u<=MU[4]?0.42:1;
+  /* tube */
+  const TS=1400,RS=12,TR=.12;
+  const tg=new THREE.TubeGeometry(path,TS,TR,RS,true),pos=tg.attributes.position;
+  for(let i=0;i<=TS;i++){const k=capR(i/TS);if(k===1)continue;const c=path.getPointAt((i/TS)%1);for(let j=0;j<=RS;j++){const id=i*(RS+1)+j;pos.setXYZ(id,c.x+(pos.getX(id)-c.x)*k,c.y+(pos.getY(id)-c.y)*k,c.z+(pos.getZ(id)-c.z)*k)}}
+  const col=new Float32Array(pos.count*3);tg.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const tube=new THREE.Mesh(tg,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.3,metalness:.1,transparent:true,opacity:.5,depthWrite:false}));scene.add(tube);
+  const tgtCol=new Float32Array((TS+1)*3),curCol=new Float32Array((TS+1)*3);let colInit=false;
+  /* materials + parts */
+  const metal=new THREE.MeshStandardMaterial({color:0xc9d1d9,metalness:.7,roughness:.35});
+  const copper=new THREE.MeshStandardMaterial({color:0xc9773f,metalness:.75,roughness:.32});
+  const finM=new THREE.MeshStandardMaterial({color:0xd7dee5,metalness:.55,roughness:.4,transparent:true,opacity:.32,depthWrite:false});
+  const wireM=new THREE.MeshStandardMaterial({color:0x5b636d,metalness:.6,roughness:.45});
+  for(let x=3.35;x<=5.86;x+=0.14){const w=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,4.5,6),wireM);w.position.set(x,0.96,-.17);w.castShadow=true;scene.add(w)}
+  [3.15,-1.25].forEach(y=>{const b=new THREE.Mesh(new THREE.BoxGeometry(2.9,.06,.06),wireM);b.position.set(4.6,y,-.17);scene.add(b)});
+  for(let x=-4.1;x<=-1.05;x+=0.16){const f=new THREE.Mesh(new THREE.BoxGeometry(.025,2.4,.55),finM);f.position.set(x,2.4,0);scene.add(f)}
+  [-4.55,-0.65].forEach(x=>{const e=new THREE.Mesh(new THREE.BoxGeometry(.05,2.6,.6),metal);e.position.set(x,2.4,0);e.castShadow=true;scene.add(e)});
+  const fd=new THREE.Group();fd.add(new THREE.Mesh(new THREE.CylinderGeometry(.17,.17,.8,24),copper));
+  [.47,-.47].forEach(y=>{const c=new THREE.Mesh(new THREE.CylinderGeometry(y>0?.06:.17,y>0?.17:.06,.14,24),copper);c.position.y=y;fd.add(c)});
+  fd.position.set(2.2,-0.3,0);fd.traverse(o=>{o.castShadow=true});scene.add(fd);
+  const comp=new THREE.Group();comp.position.set(0,-3.3,0);
+  const shellM=new THREE.MeshStandardMaterial({color:0x2b3038,metalness:.55,roughness:.36,transparent:true,opacity:1});
+  const body=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1.1,48,1,true),shellM);
+  const top=new THREE.Mesh(new THREE.SphereGeometry(1,48,16,0,Math.PI*2,0,Math.PI/2),shellM);top.scale.y=.55;top.position.y=.55;
+  const bot=new THREE.Mesh(new THREE.SphereGeometry(1,48,16,0,Math.PI*2,Math.PI/2,Math.PI/2),shellM);bot.scale.y=.38;bot.position.y=-.55;
+  const seam=new THREE.Mesh(new THREE.TorusGeometry(1.01,.035,8,64),metal);seam.rotation.x=Math.PI/2;seam.position.y=.1;
+  const base=new THREE.Mesh(new THREE.BoxGeometry(2.7,.1,1.7),metal);base.position.y=-.93;
+  const term=new THREE.Mesh(new THREE.BoxGeometry(.45,.35,.25),new THREE.MeshStandardMaterial({color:0x111418,roughness:.6}));term.position.set(.35,.05,.98);
+  [body,top,bot,seam,base,term].forEach(o=>{o.castShadow=true;comp.add(o)});
+  const inner=new THREE.Group();const motor=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,.55,32),copper);motor.position.y=-.3;inner.add(motor);
+  const cyl=new THREE.Mesh(new THREE.BoxGeometry(.9,.36,.5),metal);cyl.position.set(.25,.32,0);inner.add(cyl);
+  const piston=new THREE.Mesh(new THREE.CylinderGeometry(.15,.15,.3,20),new THREE.MeshStandardMaterial({color:0xe2e8f0,metalness:.8,roughness:.2}));piston.rotation.z=Math.PI/2;piston.position.set(.2,.32,.28);inner.add(piston);
+  const shaft=new THREE.Mesh(new THREE.BoxGeometry(.12,.9,.12),metal);inner.add(shaft);
+  inner.visible=false;comp.add(inner);scene.add(comp);
+  /* heat arrows */
+  function arrow(color){const g=new THREE.Group(),m=new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.25,roughness:.4});
+    const sh=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,1,12),m);sh.position.y=.5;const hd=new THREE.Mesh(new THREE.ConeGeometry(.18,.35,16),m);hd.position.y=1.15;g.add(sh);g.add(hd);g.userData={sh,hd};return g}
+  const inA=[2.9,2.4,1.9].map(y=>{const a=arrow(0x2563eb);a.rotation.z=-Math.PI/2;a.position.set(-6.6,y,0);scene.add(a);return a});
+  const outA=[2.3,1.0,-0.3].map(y=>{const a=arrow(0xdc2626);a.rotation.z=-Math.PI/2;a.position.set(7.05,y,0);scene.add(a);return a});
+  const setLen=(a,L)=>{a.userData.sh.scale.y=L;a.userData.sh.position.y=L/2;a.userData.hd.position.y=L+.17};
+  /* beads */
+  const NP=420,pm=new THREE.InstancedMesh(new THREE.SphereGeometry(1,12,10),new THREE.MeshStandardMaterial({roughness:.35,metalness:0}),NP);
+  const PU=[],PS=[],POff=[];for(let i=0;i<NP;i++){PU.push(i/NP);PS.push(Math.random());POff.push(V((Math.random()-.5)*.07,(Math.random()-.5)*.07,(Math.random()-.5)*.07))}
+  const dm=new THREE.Object3D(),cc=new THREE.Color();for(let i=0;i<NP;i++)pm.setColorAt(i,cc.setRGB(1,1,1));scene.add(pm);
+  const glow=new THREE.Mesh(new THREE.SphereGeometry(.17,20,16),new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:.6,transparent:true,opacity:.8}));scene.add(glow);
+  const spAt=u=>{const f=((u%1)+1)%1*NSP,i=Math.floor(f),t=f-i;return SP[i].clone().lerp(SP[Math.min(NSP,i+1)],t)};
+  /* labels */
+  const LB=$('labels'),labs=[];
+  const lab=(txt,p,cls)=>{const d=document.createElement('div');d.className=cls||'lbl';d.textContent=txt;LB.appendChild(d);labs.push({d,p});return d};
+  lab('Evaporator',V(-2.6,4.0));lab('Condenser',V(4.6,3.7));
+  const lc=lab('Compressor',V(0,-1.9));lab('Capillary tube',V(1.15,1.9));lab('Filter dryer',V(1.2,-0.3));
+  const lIn=lab('',V(-5.9,1.1),'lbl heat'),lOut=lab('',V(7.3,3.1),'lbl heat');lIn.style.background='#2563eb';lOut.style.background='#dc2626';
+  const bp={1:V(-1.75,-2.9),2:V(1.8,-2.9),3:V(2.8,-0.75),4:V(0.6,3.85)},badges={};
+  [1,2,3,4].forEach(i=>{const b=lab(String(i),bp[i],'badge');b.style.pointerEvents='auto';b.title='State '+i;b.addEventListener('click',()=>selectState(i));badges[i]=b});
+  let showL=true;
+  /* camera */
+  const TGT=V(0.9,-0.1,0);
+  function fit(){const w=stage.clientWidth||600,h=stage.clientHeight||400;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+    const t=Math.tan(THREE.MathUtils.degToRad(17.5));return Math.max(6.1/t,8.5/(t*camera.aspect))*1.03}
+  let D0=fit();const home=()=>{camera.position.set(TGT.x+D0*.16,TGT.y+D0*.13,D0);ctr.target.copy(TGT);ctr.update()};home();
+  const roS=new ResizeObserver(()=>{const d=fit();if(Math.abs(d-D0)>.01){D0=d;home()}});roS.observe(stage);
+  /* refresh on cycle change */
+  function refresh(){for(let i=0;i<=TS;i++){const c=tcol(profAt(i/TS).T);tgtCol[i*3]=c[0];tgtCol[i*3+1]=c[1];tgtCol[i*3+2]=c[2]}if(!colInit){curCol.set(tgtCol);colInit=true}
+    const s=C.st;lIn.textContent=`Heat in ${fmt(C.QL,2)} kW`;lOut.textContent=`Heat out ${fmt(C.QH,2)} kW`;lc.textContent=`Compressor · ${fmt(C.W,2)} kW`;
+    const k=v=>Math.max(.3,Math.min(1.15,.3+v/10));inA.forEach(a=>setLen(a,k(C.QL)));outA.forEach(a=>setLen(a,k(C.QH)));
+    [1,2,3,4].forEach(i=>{badges[i].style.background=tcss(s[i].T)});
+    const Te=C.se.T,frost=Te<0?Math.min(.55,-Te/40):0;finM.color.setRGB(Math.min(1,.84+frost*.3),Math.min(1,.87+frost*.25),Math.min(1,.9+frost*.2));finM.opacity=.32+frost*.35}
+  /* hover */
+  const ray=new THREE.Raycaster(),mv=new THREE.Vector2(),tip=$('tip');
+  function probe(cx,cy){const r=renderer.domElement.getBoundingClientRect();mv.set((cx-r.left)/r.width*2-1,-(cy-r.top)/r.height*2+1);ray.setFromCamera(mv,camera);
+    const hit=ray.intersectObject(tube)[0];if(!hit){tip.style.opacity=0;return}
+    const u=(Math.floor(hit.faceIndex/(2*RS))+.5)/TS,q=profAt(u);
+    tip.innerHTML=`<b>${q.zone}</b>${REG[q.region]}${q.region==='wet'?` · x = ${fmt(q.x,2)}`:''}<br><span>T</span> ${fmt(q.T,1)} °C &nbsp; <span>P</span> ${fmt(q.P*1000,0)} kPa<br><span>h</span> ${fmt(q.h,1)} kJ/kg &nbsp; <span>v</span> ${fmt(q.v,4)} m³/kg`;
+    let x=cx-r.left+14,y=cy-r.top+14;if(x>r.width-200)x-=215;if(y>r.height-100)y-=110;tip.style.left=x+'px';tip.style.top=y+'px';tip.style.opacity=1}
+  renderer.domElement.addEventListener('pointermove',e=>probe(e.clientX,e.clientY));
+  renderer.domElement.addEventListener('pointerleave',()=>{tip.style.opacity=0});
+  $('bCut').onclick=e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);inner.visible=on;shellM.opacity=on?.16:1;shellM.depthWrite=!on};
+  $('bLbl').onclick=e=>{showL=!showL;e.currentTarget.setAttribute('aria-pressed',showL);LB.style.opacity=showL?1:0};
+  $('bView').onclick=home;
+  /* loop */
+  const clk=new THREE.Clock(),pv=new THREE.Vector3(),YAX=V(0,1,0);let tAcc=0,tSw=0,prevSw=0;
+  function frame(){requestAnimationFrame(frame);const dt=Math.min(.05,clk.getDelta()),run=!STILL&&!reduce;if(run)tAcc+=dt;
+    for(let i=0;i<curCol.length;i++)curCol[i]+=(tgtCol[i]-curCol[i])*Math.min(1,dt*5);
+    for(let i=0;i<=TS;i++){const r=curCol[i*3],g=curCol[i*3+1],b=curCol[i*3+2];for(let j=0;j<=RS;j++){const o=(i*(RS+1)+j)*3;col[o]=r;col[o+1]=g;col[o+2]=b}}tg.attributes.color.needsUpdate=true;
+    const flow=Math.pow(IN.m/0.05,.6);
+    for(let i=0;i<NP;i++){const q=profAt(PU[i]),vap=PS[i]<q.vf;
+      if(run)PU[i]=(PU[i]+dt*(0.9+3.4*q.vf)*flow/70)%1;
+      const k=capR(PU[i]);pv.copy(spAt(PU[i])).addScaledVector(POff[i],k);dm.position.copy(pv);
+      dm.scale.setScalar((vap?.072:.05)*(k<1?.75:1));dm.updateMatrix();pm.setMatrixAt(i,dm.matrix);
+      const c=tcol(q.T);if(vap)cc.setRGB(c[0]+(1-c[0])*.45,c[1]+(1-c[1])*.45,c[2]+(1-c[2])*.45);else cc.setRGB(c[0]*.9,c[1]*.9,c[2]*.9);pm.setColorAt(i,cc)}
+    pm.instanceMatrix.needsUpdate=true;if(pm.instanceColor)pm.instanceColor.needsUpdate=true;
+    tracerU=PU[0];glow.position.copy(spAt(tracerU));const gc=tcol(profAt(tracerU).T);glow.material.color.setRGB(gc[0],gc[1],gc[2]);moveTracer();
+    piston.position.x=.2+Math.sin(tAcc*14)*.12;shaft.rotation.y=tAcc*14;
+    inA.forEach((a,i)=>{a.position.x=-6.6+Math.sin(tAcc*3+i)*.12});outA.forEach((a,i)=>{a.position.x=7.05+Math.sin(tAcc*3+i)*.12});
+    /* gentle sway when nobody is dragging */
+    if(run&&performance.now()-lastInt>3500){tSw+=dt;const sw=Math.sin(tSw*.45)*.17,d=sw-prevSw;prevSw=sw;const off=camera.position.clone().sub(ctr.target).applyAxisAngle(YAX,d);camera.position.copy(ctr.target).add(off)}
+    ctr.update();renderer.render(scene,camera);
+    if(showL){const w=stage.clientWidth,h=stage.clientHeight;labs.forEach(l=>{pv.copy(l.p).project(camera);const hw=l.d.offsetWidth/2+4;
+      const x=Math.max(hw,Math.min(w-hw,(pv.x*.5+.5)*w)),y=(-pv.y*.5+.5)*h;l.d.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;l.d.style.visibility=pv.z<1?'visible':'hidden'})}}
+  window.SCENE={refresh,still:on=>{ctr.enabled=!on}};HAS3D=true;update();frame();
+}
+syncInputs();update();
+try{init3D()}catch(e){$('nogl').style.display='grid';console.warn(e);
+  let last=performance.now();const tick=now=>{requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000);last=now;if(!STILL&&!reduce){tracerU=(tracerU+dt*.05)%1;moveTracer()}};requestAnimationFrame(tick)}
+}
+</script>
+</body>
+</html>
