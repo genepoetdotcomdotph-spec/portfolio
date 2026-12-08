@@ -587,7 +587,7 @@ document.fonts.ready.then(()=>{layout();fitBig();
 
 /* ---------- message form → kgenepamintuan@gmail.com (FormSubmit) ---------- */
 (()=>{const mf=document.getElementById('mf'),f=document.getElementById('mfF'),b=document.getElementById('mfB'),err=document.getElementById('mfErr'),op=document.getElementById('msgOpen');if(!mf||!op)return;
-const TO='kgenepamintuan@gmail.com';let last=null;
+const TO='kgenepamintuan@gmail.com',MAIL_URL='https://script.google.com/macros/s/AKfycbzw4USEZMaaV3IaWac8smQt0Es4-Gr1gXkTvSPLc6SYAfeG6lB-B_5zyLoWypjJAJI4/exec';  /* Apps Script web app (/exec) — when set, messages go through Kenneth's own Gmail */let last=null;
 function open(){last=document.activeElement;mf.classList.remove('done');mf.classList.add('open');document.body.classList.add('mf-on');setTimeout(()=>document.getElementById('mfN').focus(),250)}
 function close(){mf.classList.remove('open');document.body.classList.remove('mf-on');last&&last.focus&&last.focus({preventScroll:true})}
 op.addEventListener('click',e=>{e.stopPropagation();open()});
@@ -605,19 +605,13 @@ f.addEventListener('submit',async e=>{e.preventDefault();err.textContent='';
   const body={name:d.name.trim(),email:d.email.trim(),phone:d.phone.trim()||'—',company:d.company.trim()||'—',service:d.service,message:d.message.trim(),
     _subject:'Portfolio inquiry from '+d.name.trim(),_replyto:d.email.trim(),_template:'table',_captcha:'false'};
   const done=()=>{document.getElementById('mfWho').textContent=body.name.split(' ')[0];mf.classList.add('done');f.reset()};
-  try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),15000);
-    const r=await fetch('https://formsubmit.co/ajax/'+TO,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:ac.signal});clearTimeout(tm);
-    const j=await r.json().catch(()=>({}));const msg=String(j.message||'');
-    if(/activat/i.test(msg)){done();return}           /* first message: FormSubmit emails the owner an Activate link; request is kept */
-    if(!r.ok||j.success===false||j.success==='false')throw new Error(msg||'send failed');
-    done()}
-  catch(x){ /* fallback: post the form inside a hidden frame, so the visitor never leaves the page */
-    try{await new Promise(res=>{const fr=document.createElement('iframe');fr.name='mfSink'+Date.now();fr.style.display='none';document.body.appendChild(fr);
-      const pf=document.createElement('form');pf.method='POST';pf.action='https://formsubmit.co/'+TO;pf.target=fr.name;pf.style.display='none';
-      Object.entries(body).forEach(([k,v])=>{const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;pf.appendChild(i)});
-      document.body.appendChild(pf);fr.onload=()=>res();setTimeout(res,6000);pf.submit();setTimeout(()=>{pf.remove();fr.remove()},20000)});
-      done()}
-    catch(y){err.textContent='Sorry, the message did not go through. Please check your connection and press Send again.'}}
+  const fail=t=>{err.textContent=t||'Sorry, the message did not go through. Please check your connection and press Send again.'};
+  if(!MAIL_URL){fail('The message form is being set up. Please email kgenepamintuan@gmail.com for now.')}
+  else try{const payload=Object.assign({_honey:d._honey||''},body);let j=null;
+    try{const r=await fetch(MAIL_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});j=await r.json()}
+    catch(x){const r=await fetch(MAIL_URL+'?'+new URLSearchParams(payload));j=await r.json()}   /* backup route */
+    if(j&&j.success)done();else fail()}
+  catch(x){fail()}
   finally{b.disabled=false;b.classList.remove('sending');b.firstElementChild.textContent='Send message'}});
 f.querySelectorAll('input,textarea').forEach(el=>el.addEventListener('input',()=>el.classList.remove('bad')));
 })();
